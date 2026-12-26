@@ -497,3 +497,10 @@ def rise_forward_tip(env, env_ids, prob, pitch_rate_range, forward_speed_range, 
     asset.write_root_link_velocity_to_sim(velocity, env_ids=ids)
 
 
+def rise_head_excursion_cost(env, joint_names, command_indices, deadband, command_name='twist', head_command_name='head_pose', action_name='joint_pos'):
+    """Cost (>= 0, use a negative weight): head targets far from the head command mid-rise."""
+    target, home, _ = _unclamped_targets(env, action_name, joint_names)
+    wanted = env.command_manager.get_command(head_command_name)[:, command_indices]
+    excess = ((target - home - wanted).abs() - deadband).clamp_min(0.0).sum(dim=1)
+    standing = env.command_manager.get_command(command_name)[:, 0] < 0.5
+    return excess * (standing & (env.command_manager.get_term(command_name).alpha > 0.0))

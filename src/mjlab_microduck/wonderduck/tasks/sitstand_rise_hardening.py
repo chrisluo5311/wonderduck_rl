@@ -100,6 +100,20 @@ def add_zero_offset(env):
         'event_name': 'sagittal_zero_offset', 'param_stages': _stages('params', *stages)})
 
 
+# 4. Keep the head near its command during the rise. The limit penalty alone still
+# allows a dive to -130 deg. The deadband leaves about 29 deg for balancing, and the
+# weight starts at zero so that it cannot discourage discovering the rise.
+ENABLE_RISE_HEAD_PENALTY = _switch('SITSTAND_RISE_HEAD_PENALTY')
+RISE_HEAD_DEADBAND = 0.5
+RISE_HEAD_WEIGHTS = ((0, 0.0), (2000, -0.5), (3000, -1.0))
+
+
+def add_rise_head_penalty(env):
+    env.rewards['rise_head_excursion'] = RewardTermCfg(func=terms.rise_head_excursion_cost, weight=0.0, params={
+        'joint_names': HEAD_JOINTS[:2], 'command_indices': [0, 1], 'deadband': RISE_HEAD_DEADBAND})
+    _weight_ramp(env, 'rise_head_excursion', *RISE_HEAD_WEIGHTS)
+
+
 def add_rise_hardening(env):
     if ENABLE_TARGET_LIMIT_PENALTY:
         add_target_limit_penalty(env)
@@ -107,3 +121,5 @@ def add_rise_hardening(env):
         add_rise_tip(env)
     if ENABLE_ZERO_OFFSET:
         add_zero_offset(env)
+    if ENABLE_RISE_HEAD_PENALTY:
+        add_rise_head_penalty(env)
