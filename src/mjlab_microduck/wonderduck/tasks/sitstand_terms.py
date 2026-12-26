@@ -462,3 +462,38 @@ def target_over_limit_cost(env, joint_names, margin, action_name='joint_pos'):
     return (above + below).sum(dim=1)
 
 
+def rise_forward_tip(env, env_ids, prob, pitch_rate_range, forward_speed_range, backward_frac, alpha_window, command_name='twist', asset_cfg=mdp._DEFAULT_ASSET_CFG):
+    """Interval event: kick the trunk forward, only while it is rising.
+
+    The rise is located by the stand command's target blend, which falls from 1
+    (seated) to 0 (standing) in one second. ``push_by_setting_velocity`` does not
+    fit: it has no phase gate and pushes in the world frame, while resets draw a
+    random yaw. Each kick is either a nose-down pitch rate (+y in the trunk frame)
+    or a forward speed; ``backward_frac`` of them are reversed so that leaning
+    back in advance is not a free answer.
+    """
+    if env_ids is None or len(env_ids) == 0 or prob <= 0.0:
+        return
+    env_ids = env_ids.to(env.device, dtype=torch.long)
+    alpha = env.command_manager.get_term(command_name).alpha[env_ids]
+    standing = env.command_manager.get_command(command_name)[env_ids, 0] < 0.5
+    rising = standing & (alpha >= alpha_window[0]) & (alpha <= alpha_window[1])
+    ids = env_ids[rising & (torch.rand(len(env_ids), device=env.device) < prob)]
+    if len(ids) == 0:
+        return
+    count = len(ids)
+    pitch_rate = torch.empty(count, device=env.device).uniform_(*pitch_rate_range)
+    speed = torch.empty(count, device=env.device).uniform_(*forward_speed_range)
+    use_pitch = torch.rand(count, device=env.device) < 0.5
+    sign = torch.where(torch.rand(count, device=env.device) < backward_frac, -1.0, 1.0)
+    linear, angular = torch.zeros(count, 3, device=env.device), torch.zeros(count, 3, device=env.device)
+    linear[:, 0] = sign * speed * ~use_pitch
+    angular[:, 1] = sign * pitch_rate * use_pitch
+    asset = env.scene[asset_cfg.name]
+    quat = asset.data.root_link_quat_w[ids]
+    velocity = asset.data.root_link_vel_w[ids].clone()
+    velocity[:, :3] += quat_apply(quat, linear)
+    velocity[:, 3:] += quat_apply(quat, angular)
+    asset.write_root_link_velocity_to_sim(velocity, env_ids=ids)
+
+

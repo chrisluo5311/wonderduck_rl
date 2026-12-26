@@ -61,6 +61,31 @@ def add_target_limit_penalty(env):
         _weight_ramp(env, name, *weights)
 
 
+# 2. Kick the trunk forward during the rise. In simulation 2 rad/s or 0.2 m/s
+# reproduces the head dive; the final ranges go slightly past both. The event may
+# fire several times per rise, so PROB is per firing: about half of the rises
+# stay undisturbed. The window is 0.1-0.8 s after the stand command.
+ENABLE_RISE_TIP = _switch('SITSTAND_RISE_TIP')
+RISE_TIP_INTERVAL_S = (0.1, 0.3)
+RISE_TIP_PROB = 0.2
+RISE_TIP_BACKWARD_FRAC = 0.2
+RISE_TIP_ALPHA_WINDOW = (0.2, 0.9)
+# (iteration, max pitch rate in rad/s, max forward speed in m/s)
+RISE_TIP_STAGES = ((0, 0.0, 0.0), (3000, 1.0, 0.1), (4000, 1.75, 0.175), (5000, 2.5, 0.25))
+
+
+def add_rise_tip(env):
+    stages = [(iteration, {'prob': RISE_TIP_PROB if rate else 0.0, 'pitch_rate_range': (0.0, rate),
+                           'forward_speed_range': (0.0, speed)}) for iteration, rate, speed in RISE_TIP_STAGES]
+    env.events['rise_forward_tip'] = EventTermCfg(
+        func=terms.rise_forward_tip, mode='interval', interval_range_s=RISE_TIP_INTERVAL_S,
+        params={**stages[0][1], 'backward_frac': RISE_TIP_BACKWARD_FRAC, 'alpha_window': RISE_TIP_ALPHA_WINDOW})
+    env.curriculum['rise_forward_tip_range'] = CurriculumTermCfg(func=mdp.event_param_curriculum, params={
+        'event_name': 'rise_forward_tip', 'param_stages': _stages('params', *stages)})
+
+
 def add_rise_hardening(env):
     if ENABLE_TARGET_LIMIT_PENALTY:
         add_target_limit_penalty(env)
+    if ENABLE_RISE_TIP:
+        add_rise_tip(env)
