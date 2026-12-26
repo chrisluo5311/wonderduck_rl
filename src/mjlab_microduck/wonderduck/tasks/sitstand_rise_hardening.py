@@ -84,8 +84,26 @@ def add_rise_tip(env):
         'event_name': 'rise_forward_tip', 'param_stages': _stages('params', *stages)})
 
 
+# 3. Widen the zero offset of the sagittal leg joints. mjlab applies encoder_bias to
+# both the observation and the position target, so it is a true servo zero offset.
+# At 0.08 rad (4.6 deg) the factory policy leans up to about 11 deg at 0.5 s into
+# the rise. The recipe's startup event keeps covering the other joints.
+ENABLE_ZERO_OFFSET = _switch('SITSTAND_ZERO_OFFSET')
+ZERO_OFFSET_STAGES = ((0, 0.015), (2000, 0.03), (3000, 0.05), (4000, 0.08))
+
+
+def add_zero_offset(env):
+    stages = [(iteration, {'bias_range': (-bias, bias)}) for iteration, bias in ZERO_OFFSET_STAGES]
+    env.events['sagittal_zero_offset'] = EventTermCfg(func=dr.encoder_bias, mode='reset', params={
+        'asset_cfg': SceneEntityCfg('robot', joint_names=SAGITTAL_JOINTS), **stages[0][1]})
+    env.curriculum['sagittal_zero_offset_range'] = CurriculumTermCfg(func=mdp.event_param_curriculum, params={
+        'event_name': 'sagittal_zero_offset', 'param_stages': _stages('params', *stages)})
+
+
 def add_rise_hardening(env):
     if ENABLE_TARGET_LIMIT_PENALTY:
         add_target_limit_penalty(env)
     if ENABLE_RISE_TIP:
         add_rise_tip(env)
+    if ENABLE_ZERO_OFFSET:
+        add_zero_offset(env)
