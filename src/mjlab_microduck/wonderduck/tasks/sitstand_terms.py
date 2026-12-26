@@ -439,3 +439,26 @@ def posture_yaw_motion_cost(env, asset_cfg, tolerance, scale):
         raise ValueError('Invalid yaw-rate tolerances')
     rate = env.scene[asset_cfg.name].data.root_link_ang_vel_w[:, 2].abs()
     return (rate - tolerance).clamp_min(0.0) / scale
+
+def _unclamped_targets(env, action_name, joint_names):
+    """Commanded joint targets before any limit clamp, with their HOME and limits."""
+    term = env.action_manager.get_term(action_name)
+    columns = [list(term.target_names).index(name) for name in joint_names]
+    target = (term.raw_action * term.scale + term.offset)[:, columns]
+    data = env.scene[term.cfg.entity_name].data
+    joints = term.target_ids[columns]
+    return target, data.default_joint_pos[:, joints], data.joint_pos_limits[:, joints]
+
+
+def target_over_limit_cost(env, joint_names, margin, action_name='joint_pos'):
+    """Cost (>= 0, use a negative weight): radians commanded beyond limit + margin.
+
+    ``dof_pos_limits`` only sees measured positions, and ``measured_target_rate``
+    prices changes, so a held out-of-range target is otherwise free.
+    """
+    target, _, limits = _unclamped_targets(env, action_name, joint_names)
+    above = (target - limits[..., 1] - margin).clamp_min(0.0)
+    below = (limits[..., 0] - margin - target).clamp_min(0.0)
+    return (above + below).sum(dim=1)
+
+

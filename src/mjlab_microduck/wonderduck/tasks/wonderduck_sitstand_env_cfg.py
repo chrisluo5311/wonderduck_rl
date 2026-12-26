@@ -13,6 +13,7 @@ from . import sitstand_terms as terms, sitstand_posture as posture
 from .geometry import HEAD_BODY_NAMES
 from .sitstand_commands import SitStandCommandCfg
 from .motion_tracking import refinement_steps
+from .sitstand_rise_hardening import add_rise_hardening
 from mjlab_microduck.tasks.mdp import randomize_bam_friction
 import mjlab.tasks.velocity.mdp.rewards as velocity_rewards
 import mjlab.envs.mdp.rewards as env_rewards
@@ -96,6 +97,7 @@ def make_sitstand_config(*, play=False):
         'seated_head_jerk_prob': CurriculumTermCfg(func=mdp.event_param_curriculum, params={'event_name': 'seated_head_jerk', 'param_stages': [{'step': 0, 'params': {'prob': 0.0}}, {'step': 36000, 'params': {'prob': 0.2}}, {'step': 48000, 'params': {'prob': 0.4}}]}),
         'torque_rate_weight': CurriculumTermCfg(func=mdp.reward_weight, params={'reward_name': 'joint_torque_rate_l2', 'weight_stages': [{'step': 0, 'weight': 0.0}, {'step': 18000, 'weight': -0.0005}, {'step': 30000, 'weight': -0.001}]}),
     }
+    add_rise_hardening(env)
     if not play:
         # The yaw correction was added to an established sitting policy.
         env.rewards['posture_yaw_motion'].weight = 0.
