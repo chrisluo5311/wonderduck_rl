@@ -1,6 +1,6 @@
 # WonderDuck 坐站策略：起立前傾強化（草稿）
 
-狀態：配方草稿，還沒有正式訓練過。任務是 `Mjlab-SitStand-Flat-Wonderduck`。
+狀態：第 1 段（0 到 6000 次）訓練不合格，策略學成用頭撐地。原因、第 5 和第 6 項改動，以及新的訓練方式見 [第 1 段分析](wonderduck_sitstand_seg1_findings.md)。以下是訓練前寫的前四項說明。任務是 `Mjlab-SitStand-Flat-Wonderduck`。
 
 ## 要解決的問題
 
@@ -17,7 +17,7 @@
 | 3. 關節零位偏差 | `SITSTAND_ZERO_OFFSET` | 髖俯仰、膝、踝的零位偏差加大，每次重置重抽 | ±0.015 rad → 0.03 @2000 → 0.05 @3000 → 0.08 @4000 |
 | 4. 起立頭部偏離懲罰 | `SITSTAND_RISE_HEAD_PENALTY` | 起立期間 `neck_pitch` 和 `head_pitch` 的目標離頭部指令超過 0.5 rad 才扣分 | 0 → -0.5 @2000 → -1 @3000 |
 
-預設全開。數值都是該檔案裡的具名常數。四個開關全關時，設定和原版逐字相同。例如只關第 4 項：
+預設全開。數值都是該檔案裡的具名常數。六個開關（含後來的第 5、6 項）全關時，設定和原版逐字相同。例如只關第 4 項：
 
 ```bash
 SITSTAND_RISE_HEAD_PENALTY=0 uv run train Mjlab-SitStand-Flat-Wonderduck --env.scene.num-envs 4096
@@ -79,7 +79,7 @@ uv run train Mjlab-SitStand-Flat-Wonderduck --env.scene.num-envs 4096
 
 - 配方上限是 60000 iterations。課程在 5000 前走完，探索噪聲到 12000 縮完，所以 12000 之前的檢查點都不算定型。建議從 12000 起評估，夠好就停。
 - 要延後噪聲縮小，可設 `TRAINING_REFINEMENT_START_ITERATION`，預設 6000。
-- 要從零訓練。手上只有原廠 ONNX，沒有 critic 和 optimizer，不能接著訓練。
+- 不建議從零訓練。改用 `scripts/sitstand_init_from_onnx.py` 以原廠 actor 為起點。
 
 ### Colab 需要什麼
 
@@ -97,7 +97,7 @@ uv run train Mjlab-SitStand-Flat-Wonderduck --env.scene.num-envs 4096 --agent.ma
 ### 存檔、續訓、匯出
 
 - 每 250 iterations 存一次 `logs/rsl_rl/wonderduck_sitstand/<時間>_sitstand/model_<N>.pt`，每個約 4.6 MB。Colab 斷線會清空磁碟，`logs` 要放到 Google Drive，例如先建立符號連結。
-- 續訓會接回 iteration 和課程進度。`--agent.max-iterations` 是「再跑幾個」，不是總數。續訓時四個開關和 `TRAINING_REFINEMENT_START_ITERATION` 要和原本一樣。
+- 續訓會接回 iteration 和課程進度。`--agent.max-iterations` 是「再跑幾個」，不是總數。續訓時所有開關和 `TRAINING_REFINEMENT_START_ITERATION` 要和原本一樣。
 
 ```bash
 uv run train Mjlab-SitStand-Flat-Wonderduck --env.scene.num-envs 4096 \
