@@ -504,3 +504,22 @@ def rise_head_excursion_cost(env, joint_names, command_indices, deadband, comman
     excess = ((target - home - wanted).abs() - deadband).clamp_min(0.0).sum(dim=1)
     standing = env.command_manager.get_command(command_name)[:, 0] < 0.5
     return excess * (standing & (env.command_manager.get_term(command_name).alpha > 0.0))
+
+
+def standing_head_error_cost(env, deadband, command_name='twist', head_command_name='head_pose', asset_cfg=mdp._DEFAULT_ASSET_CFG):
+    """Cost (>= 0, use a negative weight): measured head error while standing is commanded.
+
+    Unlike ``rise_head_excursion_cost`` it does not stop when the rise ramp ends.
+    It is linear, so a fully folded neck still sees a slope, whereas the Gaussian
+    head rewards (std 0.4-0.5 rad) are flat there.
+    """
+    error = posture.head_pose_error(env, head_command_name, asset_cfg).abs()
+    standing = env.command_manager.get_command(command_name)[:, 0] < 0.5
+    return (error - deadband).clamp_min(0.0).sum(dim=1) * standing
+
+
+def standing_head_contact_cost(env, sensor_name, command_name='twist'):
+    """Cost (>= 0, use a negative weight): 1 while the head rests on the floor under a stand command."""
+    touching = (env.scene[sensor_name].data.found > 0).any(dim=1)
+    standing = env.command_manager.get_command(command_name)[:, 0] < 0.5
+    return (touching & standing).float()

@@ -20,6 +20,8 @@ SWITCHES = {
     "SITSTAND_RISE_TIP": {"rise_forward_tip", "rise_forward_tip_range"},
     "SITSTAND_ZERO_OFFSET": {"sagittal_zero_offset", "sagittal_zero_offset_range"},
     "SITSTAND_RISE_HEAD_PENALTY": {"rise_head_excursion", "rise_head_excursion_weight"},
+    "SITSTAND_STAND_HEAD_PENALTY": {"stand_head_error", "stand_head_error_weight"},
+    "SITSTAND_HEAD_CONTACT_PENALTY": {"stand_head_contact", "stand_head_contact_weight"},
 }
 
 
@@ -42,7 +44,8 @@ def test_each_switch_removes_only_its_terms(off):
 
 def test_costs_are_negative_and_ramps_start_gently():
     cfg, _ = make_sitstand_config()
-    for name in ("head_target_over_limit", "leg_target_over_limit", "rise_head_excursion"):
+    for name in ("head_target_over_limit", "leg_target_over_limit", "rise_head_excursion",
+                 "stand_head_error", "stand_head_contact"):
         weights = [stage["weight"] for stage in cfg.curriculum[f"{name}_weight"].params["weight_stages"]]
         assert cfg.rewards[name].weight == weights[0] and weights[-1] < 0
         assert weights == sorted(weights, reverse=True)
@@ -88,6 +91,21 @@ def test_head_excursion_only_costs_during_the_rise():
     assert torch.allclose(terms.rise_head_excursion_cost(_env([[-2.0, 0.4]]), **params), torch.tensor([1.5]))
     assert terms.rise_head_excursion_cost(_env([[-2.0, 0.0]], flag=1.0), **params) == 0
     assert terms.rise_head_excursion_cost(_env([[-2.0, 0.0]], alpha=0.0), **params) == 0
+
+
+def test_stand_head_error_outlasts_the_ramp(monkeypatch):
+    error = torch.tensor([[-2.7, 0.1, 0.0, 0.0]])
+    monkeypatch.setattr(terms.posture, "head_pose_error", lambda *_: error)
+    # alpha 0 = the ramp is over; the older rise term is zero there.
+    assert torch.allclose(terms.standing_head_error_cost(_env([[0.0, 0.0]], alpha=0.0), 0.2), torch.tensor([2.5]))
+    assert terms.standing_head_error_cost(_env([[0.0, 0.0]], flag=1.0), 0.2) == 0
+
+
+def test_head_contact_only_costs_under_a_stand_command():
+    for flag, expected in ((0.0, [1.0, 0.0]), (1.0, [0.0, 0.0])):
+        env = _env([[0.0, 0.0]] * 2, flag=flag)
+        env.scene["head"] = SimpleNamespace(data=SimpleNamespace(found=torch.tensor([[0, 2, 0], [0, 0, 0]])))
+        assert terms.standing_head_contact_cost(env, "head").tolist() == expected
 
 
 def test_tip_is_forward_in_the_trunk_frame_and_only_while_rising():

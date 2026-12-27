@@ -1,4 +1,4 @@
-"""Rise hardening for the wonderduck sit/stand recipe (draft, not trained yet).
+"""Rise hardening for the wonderduck sit/stand recipe (draft).
 
 On the real robot the factory policy leans 7-8.5 deg forward about 0.5 s into the
 rise and answers with a neck_pitch target far below its -130 deg limit, so the
@@ -13,6 +13,7 @@ import os
 
 import mjlab.envs.mdp.dr as dr
 from mjlab.managers import CurriculumTermCfg, EventTermCfg, RewardTermCfg, SceneEntityCfg
+from mjlab.sensor import ContactMatch, ContactSensorCfg
 from mjlab_microduck.tasks import mdp
 from . import sitstand_terms as terms
 
@@ -114,6 +115,40 @@ def add_rise_head_penalty(env):
     _weight_ramp(env, 'rise_head_excursion', *RISE_HEAD_WEIGHTS)
 
 
+# 5. Price the head error for as long as standing is commanded. In the first 6000
+# iteration run the policy folded the neck to -130 deg and stood on feet plus head
+# from iteration 1000 at the latest. Change 4 missed it: it only covers the
+# one-second ramp and only starts at iteration 2000. This one starts at iteration 0.
+ENABLE_STAND_HEAD_PENALTY = _switch('SITSTAND_STAND_HEAD_PENALTY')
+STAND_HEAD_DEADBAND = 0.2
+STAND_HEAD_WEIGHTS = ((0, -1.0),)
+
+
+def add_stand_head_penalty(env):
+    env.rewards['stand_head_error'] = RewardTermCfg(func=terms.standing_head_error_cost, weight=0.0, params={
+        'deadband': STAND_HEAD_DEADBAND})
+    _weight_ramp(env, 'stand_head_error', *STAND_HEAD_WEIGHTS)
+
+
+# 6. Price the head touching the floor while standing is commanded, so that it
+# cannot serve as a third foot. Sitting is not affected. The first weight is lower
+# because early attempts to rise fall on the head.
+ENABLE_HEAD_CONTACT_PENALTY = _switch('SITSTAND_HEAD_CONTACT_PENALTY')
+HEAD_CONTACT_GEOMS = ('head_roll_ground_collision', 'head_bottom_ground_collision', 'mouth_ground_collision')
+HEAD_CONTACT_WEIGHTS = ((0, -1.5), (1500, -3.0))
+
+
+def add_head_contact_penalty(env):
+    env.scene.sensors = (*env.scene.sensors, ContactSensorCfg(
+        name='head_ground_contact',
+        primary=ContactMatch(mode='geom', pattern=HEAD_CONTACT_GEOMS, entity='robot'),
+        secondary=ContactMatch(mode='body', pattern='terrain'),
+        fields=('found',), reduce='none', num_slots=1))
+    env.rewards['stand_head_contact'] = RewardTermCfg(func=terms.standing_head_contact_cost, weight=0.0, params={
+        'sensor_name': 'head_ground_contact'})
+    _weight_ramp(env, 'stand_head_contact', *HEAD_CONTACT_WEIGHTS)
+
+
 def add_rise_hardening(env):
     if ENABLE_TARGET_LIMIT_PENALTY:
         add_target_limit_penalty(env)
@@ -123,3 +158,7 @@ def add_rise_hardening(env):
         add_zero_offset(env)
     if ENABLE_RISE_HEAD_PENALTY:
         add_rise_head_penalty(env)
+    if ENABLE_STAND_HEAD_PENALTY:
+        add_stand_head_penalty(env)
+    if ENABLE_HEAD_CONTACT_PENALTY:
+        add_head_contact_penalty(env)
