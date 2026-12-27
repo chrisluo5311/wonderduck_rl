@@ -13,7 +13,8 @@ Conditions:
   random  randomization and the random kicks of the training recipe at --iteration
 
 Metrics (rates are fractions of all rises, including those that fell before it):
-  folded        neck_pitch averages below -60 deg from 3 to 4 s after the command
+  folded        neck_pitch averages below -60 deg from 3 to 4 s after the command,
+                whether or not the duck stands, so it can exceed stood
   head_contact  the head touches the floor for over half of that second
   stood         at 4 s the trunk is above 95 mm and pitched less than 20 deg;
                 a duck propped on its folded head counts, so read clean_stand too
@@ -28,6 +29,7 @@ Metrics (rates are fractions of all rises, including those that fell before it):
 """
 
 import argparse
+import gc
 import json
 import os
 import time
@@ -199,6 +201,9 @@ def main():
             env = make_env(condition, args.rises, args.seed, args.device)
             result = summarize(*roll_out(env, policy, condition, args.seed, args.iteration))
             env.close()
+            # Reference cycles keep a closed environment alive, about 4 GB each at 64 rises.
+            del env
+            gc.collect()
             report['policies'][path][condition] = result
             args.out.write_text(json.dumps(report, indent=2))
             print(f'{condition} {path} ({time.time() - began:.0f} s)', flush=True)
