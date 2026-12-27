@@ -165,6 +165,7 @@ uv run scripts/sitstand_compare_eval.py /vault/sitstand/B/*/model_*.pt /vault/si
   --out /vault/sitstand/B/eval.json
 ```
 
+- 訓練腳本可用 `--arms` 選擇要跑的組，預設是 `old new`。第三組 `contact` 只比「新」少了第 5 項（關閉 `SITSTAND_STAND_HEAD_PENALTY`），例如 `--arms contact` 只跑這組。評估指令不變。
 - `--curriculum-start 5000` 重現 CPU 對照的課程位置。拿掉它就用 `model_1000.pt` 原本的第 1000 次，但那樣 1500 次後只到第 2500 次，前踢（第 3000 次開始）完全不會出現，所以設計 A 要保留它。
 - 每組結果在 `<out>/sitstand_<起點>_c<課程位置>_<old 或 new>_s<種子>/`，wandb 的名稱是時間加上同一個名字。失敗的組只留 `partial_model_N.pt`，不會被上面的評估指令讀到。
 - 訓練時間：A 約 2 小時（以實測每次 2.37 秒計算）。B 最多約 4 小時，這是假設 2048 環境不比 4096 慢，沒有實測。

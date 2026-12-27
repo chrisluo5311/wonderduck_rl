@@ -6,8 +6,10 @@
         --curriculum-start 5000 --seeds 1 --num-envs 4096 --iterations 1500 --out /vault/sitstand/A
 
 "old" turns off only the two head penalties (SITSTAND_STAND_HEAD_PENALTY and
-SITSTAND_HEAD_CONTACT_PENALTY); "new" turns everything on. The order is old, new
-for the first seed, then the next seed, so stopping early still leaves pairs.
+SITSTAND_HEAD_CONTACT_PENALTY); "new" turns everything on; "contact" is "new"
+without SITSTAND_STAND_HEAD_PENALTY. --arms picks which of them to run (default:
+old new). All arms of one seed run before the next seed, so stopping early still
+leaves complete comparisons.
 
 Each finished run gets <out>/<run>/ with the last checkpoint, params/, train.log
 and done.json. A run with done.json is skipped, so repeating the same command
@@ -30,6 +32,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 TASK = 'Mjlab-SitStand-Flat-Wonderduck'
 COMPARED = ('SITSTAND_STAND_HEAD_PENALTY', 'SITSTAND_HEAD_CONTACT_PENALTY')
+ARMS = {'old': ('0', '0'), 'new': ('1', '1'), 'contact': ('0', '1')}  # values of COMPARED
 SHARED = ('SITSTAND_TARGET_LIMIT_PENALTY', 'SITSTAND_RISE_TIP', 'SITSTAND_ZERO_OFFSET', 'SITSTAND_RISE_HEAD_PENALTY')
 
 
@@ -40,6 +43,7 @@ def parse_args():
     parser.add_argument('--template', type=Path, help='checkpoint that lends the critic (needed by --start factory)')
     parser.add_argument('--curriculum-start', type=int, metavar='ITERATION',
                         help='curriculum position of the first iteration; factory only (default: that of the template)')
+    parser.add_argument('--arms', nargs='+', choices=ARMS, default=['old', 'new'], help='default: old new')
     parser.add_argument('--seeds', type=int, nargs='+', required=True)
     parser.add_argument('--num-envs', type=int, required=True)
     parser.add_argument('--iterations', type=int, required=True, help='iterations per run, not a total')
@@ -54,8 +58,9 @@ def parse_args():
                 parser.error(f'--start factory needs --{name} pointing to a file, got {path}')
     elif args.onnx or args.template or args.curriculum_start is not None:
         parser.error('--onnx, --template and --curriculum-start only apply to --start factory')
-    if len(set(args.seeds)) != len(args.seeds):
-        parser.error('--seeds has duplicates')
+    for name in ('arms', 'seeds'):
+        if len(set(getattr(args, name))) != len(getattr(args, name)):
+            parser.error(f'--{name} has duplicates')
     return args
 
 
@@ -94,7 +99,7 @@ def train(name, recipe, seed, args, init, settings):
     """Train one run and copy its results. Returns None, or the reason it failed."""
     work = REPO / 'logs' / 'sitstand_compare' / f'{time.strftime("%Y%m%d-%H%M%S")}-{os.getpid()}_{name}'
     work.mkdir(parents=True)
-    env = {**os.environ, **dict.fromkeys(SHARED, '1'), **dict.fromkeys(COMPARED, '1' if recipe == 'new' else '0')}
+    env = {**os.environ, **dict.fromkeys(SHARED, '1'), **dict(zip(COMPARED, ARMS[recipe]))}
     env.pop('MICRODUCK_WARM_START', None)  # it would restart the curricula
     env['PYTHONUNBUFFERED'] = '1'
     command = [sys.executable, '-m', 'mjlab.scripts.train', TASK, '--env.scene.num-envs', str(args.num_envs),
@@ -165,7 +170,7 @@ def main():
 
     runs = []
     for seed in args.seeds:
-        for recipe in ('old', 'new'):
+        for recipe in args.arms:
             settings = {'start': args.start, 'curriculum_start': position, **sources, 'recipe': recipe, 'seed': seed,
                         'num_envs': args.num_envs, 'iterations': args.iterations,
                         'refinement_start': os.environ.get('TRAINING_REFINEMENT_START_ITERATION', 'default')}
