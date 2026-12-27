@@ -4,8 +4,9 @@
     uv run train Mjlab-SitStand-Flat-Wonderduck --init-checkpoint init.pt
 
 An ONNX holds only the actor and its observation normalizer. The critic, iteration
-and curriculum clock come from the template, a checkpoint of the same task. The
-optimizer moments are cleared because they belong to the template's actor.
+and curriculum clock come from the template, a checkpoint of the same task. Use
+--iteration to place the curricula elsewhere, e.g. 5000 for the strongest kicks.
+The optimizer moments are cleared because they belong to the template's actor.
 """
 
 import argparse
@@ -15,9 +16,10 @@ import torch
 from onnx import numpy_helper
 
 NORMALIZER_EPS = 1e-2  # rsl_rl EmpiricalNormalization divides by std + eps
+STEPS_PER_ITERATION = 24
 
 
-def build(onnx_path, template_path, std):
+def build(onnx_path, template_path, std=0.15, iteration=None):
     graph = onnx.load(onnx_path).graph
     arrays = {item.name: torch.from_numpy(numpy_helper.to_array(item).copy()) for item in graph.initializer}
     divisor = next(arrays[name] for node in graph.node if node.op_type == 'Div' for name in node.input if name in arrays)
@@ -32,6 +34,10 @@ def build(onnx_path, template_path, std):
     actor['obs_normalizer._var'] = (divisor - NORMALIZER_EPS).square()
     actor['distribution.std_param'] = torch.full_like(actor['distribution.std_param'], std)
     checkpoint['optimizer_state_dict']['state'] = {}
+    if iteration is not None:
+        # The clock a checkpoint saved after that iteration would hold.
+        checkpoint['iter'] = iteration
+        checkpoint['infos']['env_state']['common_step_counter'] = (iteration + 1) * STEPS_PER_ITERATION
     return checkpoint
 
 
@@ -41,5 +47,6 @@ if __name__ == '__main__':
     parser.add_argument('--template', required=True)
     parser.add_argument('--out', required=True)
     parser.add_argument('--std', type=float, default=0.15, help='initial exploration noise in rad')
+    parser.add_argument('--iteration', type=int, help='curriculum position (default: that of the template)')
     args = parser.parse_args()
-    torch.save(build(args.onnx, args.template, args.std), args.out)
+    torch.save(build(args.onnx, args.template, args.std, args.iteration), args.out)
