@@ -137,6 +137,56 @@
 
 要在 GPU 上分辨，建議每邊至少 3 到 5 個種子、2048 個環境、從零訓練 1000 次，因為第 1 段就是在這個條件下折頭的。這個次數是判斷，不是算出來的。
 
+### GPU 正式對照：腳本、指令與判讀
+
+兩支腳本都在 `uv sync` 過的 repo 根目錄執行：
+
+- `scripts/sitstand_compare_train.py` 依序訓練每個種子的「舊」和「新」。已完成的組會跳過，失敗的組不影響下一組。重跑同一行指令就會接續，沒跑完的那組從頭來。
+- `scripts/sitstand_compare_eval.py` 用上面 CPU 對照的方法評估 `.pt` 或 `.onnx`，寫出一份 JSON。有 GPU 就用 GPU，沒有就用 CPU。
+
+先登入 wandb（`uv run wandb login` 或設 `WANDB_API_KEY`），否則訓練腳本會在開跑前就停下。長時間執行請放在 `tmux` 或 `nohup` 裡。兩個設計都附上出廠 ONNX 一起評估，用來核對評估程式：數字應接近上面 CPU 表格的「出廠」列。
+
+設計 A：出廠起點、4096 環境、1500 次、各 1 個種子。
+
+```bash
+uv run scripts/sitstand_compare_train.py --start factory \
+  --onnx /vault/sitstand/sitstand.onnx --template /vault/sitstand/model_1000.pt \
+  --curriculum-start 5000 --seeds 1 --num-envs 4096 --iterations 1500 --out /vault/sitstand/A
+uv run scripts/sitstand_compare_eval.py /vault/sitstand/A/*/model_*.pt /vault/sitstand/sitstand.onnx \
+  --out /vault/sitstand/A/eval.json
+```
+
+設計 B：從零、2048 環境、1000 次、每邊 3 個種子。
+
+```bash
+uv run scripts/sitstand_compare_train.py --start scratch \
+  --seeds 1 2 3 --num-envs 2048 --iterations 1000 --out /vault/sitstand/B
+uv run scripts/sitstand_compare_eval.py /vault/sitstand/B/*/model_*.pt /vault/sitstand/sitstand.onnx \
+  --out /vault/sitstand/B/eval.json
+```
+
+- `--curriculum-start 5000` 重現 CPU 對照的課程位置。拿掉它就用 `model_1000.pt` 原本的第 1000 次，但那樣 1500 次後只到第 2500 次，前踢（第 3000 次開始）完全不會出現，所以設計 A 要保留它。
+- 每組結果在 `<out>/sitstand_<起點>_c<課程位置>_<old 或 new>_s<種子>/`，wandb 的名稱是時間加上同一個名字。失敗的組只留 `partial_model_N.pt`，不會被上面的評估指令讀到。
+- 訓練時間：A 約 2 小時（以實測每次 2.37 秒計算）。B 最多約 4 小時，這是假設 2048 環境不比 4096 慢，沒有實測。
+
+**設計 A 能不能分出兩項新扣分的效果：預期不能。**
+
+- 出廠起點本來就抬頭，CPU 對照中舊配方也沒有折頭。最可能的結果是兩邊折頭都接近 0%，沒有東西可比。
+- 固定前踢下的砸頭和脖子指令可能有差，但 CPU 上同一配方換個種子，砸頭就從 30% 變成 83%。每邊 1 個種子，無法分辨是配方還是種子造成的。
+- 它仍然有用：樣本量是 CPU 對照的 80 倍，可以看出廠起點練久了會不會掉回折頭，也會得到可以繼續練的模型。若舊折頭而新沒有，是值得追的線索，不是證明。
+
+**設計 B 判定折頭看 `calm`（無外力）的 `folded`**，也就是起立指令後第 3 到 4 秒脖子平均低於 -60 度的比例。`head_contact` 用來佐證。不要用 `stood` 判定，因為用頭撐著也算站穩，`model_1000` 折頭時仍有 81%。
+
+- 計數單位是種子，不是 64 次起立。一個種子的 `folded` 達 50% 就算「折頭」。
+- 同時要看 `clean_stand`（站穩、沒折頭、頭沒碰地）。新配方若只是站不起來，`folded` 也會很低，那不算改善。
+- 舊 3 個都折頭、新 0 個折頭，而且新的 `clean_stand` 都高，才算支持新扣分有效。這種結果純靠運氣的機率是 5%（單尾 Fisher 檢定），其他組合都更高，要加種子。
+- 舊的若都沒折頭，就和 CPU 對照一樣分不出來。第 1 段只有一次訓練，不保證每個種子都會折頭。
+- `fixed` 和 `random` 在 B 只供參考，因為 1000 次時還沒有練過前踢。
+
+已驗證（都在 Mac CPU）：訓練腳本用 16 個環境跑過出廠起點 2 次、從零 1 次迭代，新舊各一組，wandb 為離線模式。失敗續跑、跳過、設定不符、逾時用假的訓練程式測過。評估程式對出廠 ONNX 和 `model_1000.pt` 各測 8 次起立，三種條件的數字都和 CPU 對照用的原程式相同。
+
+沒有驗證：任何一支腳本在 GPU 上執行、wandb 上線模式、寫入 `/vault`、4096 環境的長時間執行、64 次起立的完整評估。GPU 的物理計算不保證逐次相同，所以同一模型在 GPU 和 Mac 的數字會有小差異。
+
 ## 建議的訓練方式
 
 第一步，做起始存檔。它會從第 1000 次的課程位置開始，因此跳過最容易學壞的初期。
